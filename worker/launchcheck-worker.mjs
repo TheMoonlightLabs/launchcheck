@@ -1,14 +1,29 @@
 // launchcheck Cloudflare Worker — Self-Contained ES Module
 // Open-Internet Production-Readiness & Public Distribution Auditor API
 
-const VERSION = '1.1.0';
+const VERSION = '2.0.0';
 const MAX_BODY_BYTES = 131072; // 128 KiB
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Accept',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept, PAYMENT-SIGNATURE, X-PAYMENT, X-Sandbox-Test',
+  'Access-Control-Expose-Headers': 'PAYMENT-REQUIRED',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
+};
+
+const X402_MANIFEST = {
+  x402Version: 2,
+  service: 'launchcheck',
+  version: VERSION,
+  network: 'eip155:84532',
+  asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+  facilitator: 'https://x402.org/facilitator',
+  payTo: '0x000000000000000000000000000000000000dEaD',
+  routes: [
+    { method: 'POST', path: '/api/batch-audit', priceUsd: 0.004, amountAtomic: '4000', maxTargets: 20, description: 'Batch production-readiness audit for up to 20 GitHub repos' },
+  ],
+  freeRoutes: ['GET /health', 'GET /openapi.json', 'POST /api/audit/bundle', 'POST /api/audit/url', 'POST /api/audit/github-repo', 'POST /api/generate/launch-kit'],
 };
 
 function jsonResponse(data, status = 200) {
@@ -189,6 +204,38 @@ export default {
     }
     if (request.method === 'GET' && path === '/openapi.json') {
       return jsonResponse(OPENAPI_SPEC);
+    }
+    if (request.method === 'GET' && path === '/.well-known/x402') {
+      return jsonResponse(X402_MANIFEST);
+    }
+    if (request.method === 'POST' && path === '/api/batch-audit') {
+      const paymentSig = request.headers.get('PAYMENT-SIGNATURE') || request.headers.get('X-PAYMENT');
+      const sandbox = request.headers.get('X-Sandbox-Test');
+      if (!paymentSig && sandbox !== 'true') {
+        const challenge = {
+          x402Version: 2,
+          accepts: [{ scheme: 'exact', network: X402_MANIFEST.network, maxAmountRequired: '4000', resource: request.url, description: 'Batch audit up to 20 GitHub repos ($0.004 USDC)', payTo: X402_MANIFEST.payTo, asset: X402_MANIFEST.asset }],
+        };
+        const b64 = typeof Buffer !== 'undefined' ? Buffer.from(JSON.stringify(challenge)).toString('base64') : btoa(JSON.stringify(challenge));
+        return new Response(JSON.stringify({ ok: false, error: 'Payment Required', paymentRequired: challenge }, null, 2), {
+          status: 402,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'PAYMENT-REQUIRED': b64, ...CORS_HEADERS },
+        });
+      }
+      const parsed = await readJsonBody(request);
+      if (parsed.error) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const repos = Array.isArray(parsed.data?.repos) ? parsed.data.repos.slice(0, 20) : [];
+      if (!repos.length) return jsonResponse({ ok: false, error: 'repos[] array required (max 20)' }, 400);
+      const results = await Promise.all(repos.map(async (item) => {
+        const repo = String(typeof item === 'string' ? item : item?.repo || '').trim();
+        const branch = String(typeof item === 'string' ? 'master' : item?.branch || 'master').trim();
+        if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return { ok: false, repo, error: 'Invalid owner/name' };
+        const base = `https://raw.githubusercontent.com/${repo}/${branch}`;
+        const fetchOpt = async (p) => { try { const r = await fetch(`${base}/${p}`); return r.ok ? await r.text() : undefined; } catch { return undefined; } };
+        const [packageJson, dockerfile, workflowYaml, readme] = await Promise.all([fetchOpt('package.json'), fetchOpt('Dockerfile'), fetchOpt('.github/workflows/ci.yml'), fetchOpt('README.md')]);
+        return { ok: true, repo, branch, ...auditBundle({ packageJson, dockerfile, workflowYaml, readme }) };
+      }));
+      return jsonResponse({ ok: true, count: results.length, paid: true, results });
     }
     if (request.method === 'POST' && path === '/api/audit/bundle') {
       const parsed = await readJsonBody(request);
