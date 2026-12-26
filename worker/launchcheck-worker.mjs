@@ -1,7 +1,7 @@
 // launchcheck Cloudflare Worker — Self-Contained ES Module
 // Open-Internet Production-Readiness & Public Distribution Auditor API
 
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const MAX_BODY_BYTES = 131072; // 128 KiB
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -230,8 +230,13 @@ export default {
         const repo = String(typeof item === 'string' ? item : item?.repo || '').trim();
         const branch = String(typeof item === 'string' ? 'master' : item?.branch || 'master').trim();
         if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return { ok: false, repo, error: 'Invalid owner/name' };
+        if (!/^[A-Za-z0-9_./-]{1,64}$/.test(branch) || branch.includes('..')) return { ok: false, repo, error: 'Invalid branch name' };
         const base = `https://raw.githubusercontent.com/${repo}/${branch}`;
-        const fetchOpt = async (p) => { try { const r = await fetch(`${base}/${p}`); return r.ok ? await r.text() : undefined; } catch { return undefined; } };
+        const fetchOpt = async (p) => {
+          const c = new AbortController();
+          const t = setTimeout(() => c.abort(), 4000);
+          try { const r = await fetch(`${base}/${p}`, { signal: c.signal }); return r.ok ? await r.text() : undefined; } catch { return undefined; } finally { clearTimeout(t); }
+        };
         const [packageJson, dockerfile, workflowYaml, readme] = await Promise.all([fetchOpt('package.json'), fetchOpt('Dockerfile'), fetchOpt('.github/workflows/ci.yml'), fetchOpt('README.md')]);
         return { ok: true, repo, branch, ...auditBundle({ packageJson, dockerfile, workflowYaml, readme }) };
       }));
@@ -260,10 +265,12 @@ export default {
       }
       const base = `https://raw.githubusercontent.com/${repo}/${branch}`;
       const fetchOpt = async (p) => {
+        const c = new AbortController();
+        const t = setTimeout(() => c.abort(), 4000);
         try {
-          const r = await fetch(`${base}/${p}`);
+          const r = await fetch(`${base}/${p}`, { signal: c.signal });
           return r.ok ? await r.text() : undefined;
-        } catch { return undefined; }
+        } catch { return undefined; } finally { clearTimeout(t); }
       };
       const [packageJson, dockerfile, workflowYaml, readme] = await Promise.all([
         fetchOpt('package.json'),
@@ -282,7 +289,7 @@ export default {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 5000);
       try {
-        const res = await fetch(check.url, { method: 'GET', redirect: 'follow', signal: ctrl.signal });
+        const res = await fetch(check.url, { method: 'GET', redirect: 'manual', signal: ctrl.signal });
         const latency_ms = Date.now() - t0;
         const findings = [];
         if (check.protocol !== 'https:') findings.push(finding('URL-001', 'high', 'transport', 'Endpoint uses plain HTTP instead of HTTPS', 'Serve over HTTPS with TLS.'));
