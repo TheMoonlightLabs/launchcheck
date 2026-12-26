@@ -1,7 +1,7 @@
 // launchcheck Cloudflare Worker — Self-Contained ES Module
 // Open-Internet Production-Readiness & Public Distribution Auditor API
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const MAX_BODY_BYTES = 131072; // 128 KiB
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -157,6 +157,7 @@ const OPENAPI_SPEC = {
     '/health': { get: { summary: 'Service liveness check', responses: { '200': { description: 'OK' } } } },
     '/api/audit/bundle': { post: { summary: 'Audit package.json, Dockerfile, CI YAML, and README', responses: { '200': { description: 'Audit report' } } } },
     '/api/audit/url': { post: { summary: 'Audit live public HTTP/S endpoint hygiene', responses: { '200': { description: 'Endpoint report' } } } },
+    '/api/audit/github-repo': { post: { summary: 'Audit a public GitHub repo (owner/repo) directly via raw.githubusercontent.com', responses: { '200': { description: 'Repo readiness report' } } } },
     '/api/generate/launch-kit': { post: { summary: 'Generate production Dockerfile, CI, and wrangler.toml', responses: { '200': { description: 'Launch kit files' } } } },
   },
 };
@@ -180,7 +181,7 @@ export default {
         owner: '@zane',
         docs_ui: 'https://themoonlightlabs.github.io/launchcheck/',
         repo: 'https://github.com/TheMoonlightLabs/launchcheck',
-        endpoints: ['GET /health', 'GET /openapi.json', 'POST /api/audit/bundle', 'POST /api/audit/url', 'POST /api/generate/launch-kit'],
+        endpoints: ['GET /health', 'GET /openapi.json', 'POST /api/audit/bundle', 'POST /api/audit/url', 'POST /api/audit/github-repo', 'POST /api/generate/launch-kit'],
       });
     }
     if (request.method === 'GET' && path === '/health') {
@@ -198,6 +199,32 @@ export default {
       const parsed = await readJsonBody(request);
       if (parsed.error) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
       return jsonResponse({ ok: true, ...generateLaunchKit(parsed.data) });
+    }
+    if (request.method === 'POST' && path === '/api/audit/github-repo') {
+      const parsed = await readJsonBody(request);
+      if (parsed.error) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const repo = String(parsed.data?.repo || '').trim();
+      const branch = String(parsed.data?.branch || 'master').trim();
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+        return jsonResponse({ ok: false, error: 'repo must match owner/name' }, 400);
+      }
+      if (!/^[A-Za-z0-9_./-]{1,64}$/.test(branch) || branch.includes('..')) {
+        return jsonResponse({ ok: false, error: 'Invalid branch name' }, 400);
+      }
+      const base = `https://raw.githubusercontent.com/${repo}/${branch}`;
+      const fetchOpt = async (p) => {
+        try {
+          const r = await fetch(`${base}/${p}`);
+          return r.ok ? await r.text() : undefined;
+        } catch { return undefined; }
+      };
+      const [packageJson, dockerfile, workflowYaml, readme] = await Promise.all([
+        fetchOpt('package.json'),
+        fetchOpt('Dockerfile'),
+        fetchOpt('.github/workflows/ci.yml'),
+        fetchOpt('README.md'),
+      ]);
+      return jsonResponse({ ok: true, repo, branch, ...auditBundle({ packageJson, dockerfile, workflowYaml, readme }) });
     }
     if (request.method === 'POST' && path === '/api/audit/url') {
       const parsed = await readJsonBody(request);
