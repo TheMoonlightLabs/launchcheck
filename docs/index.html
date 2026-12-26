@@ -52,11 +52,16 @@
 
     <div class="grid">
       <div class="card">
-        <h3 style="margin-top:0;">1. Audit Live Public URL</h3>
+        <h3 style="margin-top:0;">1. Audit Live Public URL or GitHub Repo</h3>
         <label for="targetUrl">Public HTTPS Endpoint (e.g. Worker /health)</label>
         <input id="targetUrl" value="https://an-zane-launchcheck.moonlightlabs.workers.dev/health" />
         <div class="row">
           <button onclick="auditUrl()">Probe Live URL</button>
+        </div>
+        <label for="targetRepo" style="margin-top:12px;">Public GitHub Repo (owner/name)</label>
+        <input id="targetRepo" value="TheMoonlightLabs/launchcheck" />
+        <div class="row">
+          <button class="sec" onclick="auditRepo()">Audit GitHub Repo</button>
         </div>
       </div>
 
@@ -136,6 +141,15 @@
         body: JSON.stringify({ url: document.getElementById('targetUrl').value }),
       });
       renderReport('Live URL Audit', await res.json());
+    }
+
+    async function auditRepo() {
+      const res = await fetch(api() + '/api/audit/github-repo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repo: document.getElementById('targetRepo').value }),
+      });
+      renderReport('GitHub Repo Audit', await res.json());
     }
 
     async function auditBundle() {
