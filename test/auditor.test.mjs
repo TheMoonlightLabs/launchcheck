@@ -92,4 +92,11 @@ test('Cloudflare Worker routes: /health, /openapi.json, /api/audit/bundle, SSRF 
     body: JSON.stringify({ url: 'http://169.254.169.254/latest/meta-data' }),
   }));
   assert.equal(ssrf.status, 400);
+
+  const badRepo = await worker.fetch(new Request('https://worker.test/api/audit/github-repo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: '../../etc/passwd' }),
+  }));
+  assert.equal(badRepo.status, 400);
 });
