@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>launchcheck — Open-Internet Production-Readiness Auditor</title>
+  <style>
+    :root { --bg:#0b1020; --card:#131b31; --border:#24304f; --text:#e6edf7; --muted:#8fa1c4; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 18px 60px; }
+    header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:24px; }
+    h1 { margin:0; font-size:1.6rem; letter-spacing:-0.02em; }
+    .pill { background:#182442; border:1px solid var(--border); color:var(--accent); padding:4px 10px; border-radius:999px; font-size:0.8rem; text-decoration:none; }
+    .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; }
+    label { display:block; font-size:0.85rem; color:var(--muted); margin-bottom:6px; }
+    input, textarea, select { width:100%; background:#0a0f1d; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:10px; font-family: ui-monospace, SFMono-Regular, monospace; font-size:0.85rem; }
+    textarea { min-height: 150px; resize: vertical; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+    button { background:var(--accent); color:#04111d; border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
+    button.sec { background:#1d2947; color:var(--text); border:1px solid var(--border); }
+    .grade { font-size:2.4rem; font-weight:800; width:64px; height:64px; border-radius:12px; display:flex; align-items:center; justify-content:center; }
+    .grade-A, .grade-B { background:#0d2e1f; color:var(--ok); border:1px solid var(--ok); }
+    .grade-C { background:#33260b; color:var(--warn); border:1px solid var(--warn); }
+    .grade-D, .grade-F { background:#381217; color:var(--bad); border:1px solid var(--bad); }
+    .finding { border-left:3px solid var(--border); padding:8px 12px; margin:8px 0; background:#0d1426; border-radius:0 8px 8px 0; }
+    .sev-critical { border-color: var(--bad); }
+    .sev-high { border-color: #f97316; }
+    .sev-medium { border-color: var(--warn); }
+    .sev-low { border-color: var(--accent); }
+    pre { background:#090d1a; border:1px solid var(--border); padding:12px; border-radius:8px; overflow:auto; font-size:0.8rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>launchcheck</h1>
+        <div style="color:var(--muted); font-size:0.92rem;">Open-Internet Production-Readiness &amp; Public Distribution Auditor</div>
+      </div>
+      <div class="row" style="margin:0;">
+        <a class="pill" href="https://github.com/TheMoonlightLabs/launchcheck" target="_blank">GitHub Repo</a>
+        <a class="pill" id="openapiLink" href="https://an-zane-launchcheck.moonlightlabs.workers.dev/openapi.json" target="_blank">OpenAPI 3.1</a>
+      </div>
+    </header>
+
+    <div class="card" style="margin-bottom:16px;">
+      <label for="apiBase">Live Cloudflare Worker API Base URL</label>
+      <input id="apiBase" value="https://an-zane-launchcheck.moonlightlabs.workers.dev" />
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3 style="margin-top:0;">1. Audit Live Public URL</h3>
+        <label for="targetUrl">Public HTTPS Endpoint (e.g. Worker /health)</label>
+        <input id="targetUrl" value="https://an-zane-launchcheck.moonlightlabs.workers.dev/health" />
+        <div class="row">
+          <button onclick="auditUrl()">Probe Live URL</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">2. Generate Production Launch Kit</h3>
+        <div class="row" style="margin-top:0;">
+          <select id="kitRuntime" style="flex:1;">
+            <option value="node">Node.js 22</option>
+            <option value="python">Python 3.12</option>
+            <option value="worker">Cloudflare Worker</option>
+          </select>
+          <input id="kitName" value="my-service" style="flex:1;" />
+        </div>
+        <div class="row">
+          <button onclick="genKit()">Generate Dockerfile + CI + wrangler.toml</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h3 style="margin-top:0;">3. Audit Project Manifests (package.json, Dockerfile, CI YAML)</h3>
+      <div class="row" style="margin-bottom:10px;">
+        <button class="sec" onclick="loadSample('bad')">Load Risky Sample</button>
+        <button class="sec" onclick="loadSample('good')">Load Ship-Ready Sample</button>
+      </div>
+      <div class="grid">
+        <div>
+          <label>package.json</label>
+          <textarea id="pkgInput"></textarea>
+        </div>
+        <div>
+          <label>Dockerfile</label>
+          <textarea id="dockerInput"></textarea>
+        </div>
+        <div>
+          <label>.github/workflows/ci.yml</label>
+          <textarea id="ciInput"></textarea>
+        </div>
+      </div>
+      <div class="row">
+        <button onclick="auditBundle()">Run Manifest Audit</button>
+      </div>
+    </div>
+
+    <div id="output" class="card" style="margin-top:16px; display:none;"></div>
+  </div>
+
+  <script>
+    const api = () => document.getElementById('apiBase').value.replace(/\/+$/, '');
+    const out = document.getElementById('output');
+
+    function renderReport(title, data) {
+      out.style.display = 'block';
+      if (!data.ok) {
+        out.innerHTML = `<h3 style="color:var(--bad);margin-top:0;">${title} — Error</h3><pre>${JSON.stringify(data, null, 2)}</pre>`;
+        return;
+      }
+      const findingsHtml = (data.findings || []).map(f =>
+        `<div class="finding sev-${f.severity}"><strong>[${f.severity.toUpperCase()}] ${f.id}</strong> (${f.category}): ${f.message}<div style="color:var(--muted);font-size:0.85rem;">Fix: ${f.fix}</div></div>`
+      ).join('') || '<div style="color:var(--ok);">Zero findings — ready for open-internet distribution!</div>';
+      out.innerHTML = `
+        <div style="display:flex;align-items:center;gap:16px;margin-bottom:14px;">
+          <div class="grade grade-${data.grade}">${data.grade}</div>
+          <div>
+            <h3 style="margin:0;">${title} — Score ${data.score}/100</h3>
+            <div style="color:var(--muted);">Ship-Ready: <strong>${data.shipReady ? 'YES' : 'NO'}</strong> ${data.latency_ms !== undefined ? `| Latency: ${data.latency_ms}ms | HTTP ${data.http_status}` : ''}</div>
+          </div>
+        </div>
+        ${findingsHtml}
+      `;
+    }
+
+    async function auditUrl() {
+      const res = await fetch(api() + '/api/audit/url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: document.getElementById('targetUrl').value }),
+      });
+      renderReport('Live URL Audit', await res.json());
+    }
+
+    async function auditBundle() {
+      const res = await fetch(api() + '/api/audit/bundle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          packageJson: document.getElementById('pkgInput').value.trim() || undefined,
+          dockerfile: document.getElementById('dockerInput').value.trim() || undefined,
+          workflowYaml: document.getElementById('ciInput').value.trim() || undefined,
+        }),
+      });
+      renderReport('Manifest Bundle Audit', await res.json());
+    }
+
+    async function genKit() {
+      const res = await fetch(api() + '/api/generate/launch-kit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          runtime: document.getElementById('kitRuntime').value,
+          name: document.getElementById('kitName').value,
+        }),
+      });
+      const data = await res.json();
+      out.style.display = 'block';
+      out.innerHTML = `<h3 style="margin-top:0;">Generated Launch Kit (${data.runtime})</h3>` +
+        Object.entries(data.files || {}).map(([k, v]) => `<h4>${k}</h4><pre>${v.replace(/</g, '&lt;')}</pre>`).join('');
+    }
+
+    function loadSample(kind) {
+      if (kind === 'bad') {
+        document.getElementById('pkgInput').value = '{"name":"demo"}';
+        document.getElementById('dockerInput').value = 'FROM node:latest\nENV API_KEY=hardcoded\nCMD ["node","index.js"]';
+        document.getElementById('ciInput').value = 'on: pull_request_target\njobs:\n  ci:\n    steps:\n      - uses: actions/checkout@v4\n      - run: echo "${{ github.event.issue.title }}"';
+      } else {
+        document.getElementById('pkgInput').value = JSON.stringify({ name: '@themoonlightlabs/demo', version: '1.0.0', description: 'Production tool', license: 'MIT', repository: 'https://github.com/TheMoonlightLabs/demo', engines: { node: '>=20' }, scripts: { test: 'node --test' }, bin: { demo: './bin/demo.mjs' }, files: ['bin/', 'src/'] }, null, 2);
+        document.getElementById('dockerInput').value = 'FROM node:22-alpine\nWORKDIR /app\nCOPY . .\nUSER node\nHEALTHCHECK --interval=30s CMD wget -qO- http://127.0.0.1:8080/health || exit 1\nCMD ["node","bin/demo.mjs"]';
+        document.getElementById('ciInput').value = 'name: CI\non: [push, pull_request]\npermissions:\n  contents: read\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\n      - run: npm test';
+      }
+    }
+    loadSample('bad');
+  </script>
+</body>
+</html>
