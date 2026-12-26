@@ -1,0 +1,40 @@
+{
+  "name": "@themoonlightlabs/launchcheck",
+  "version": "1.0.0",
+  "description": "Zero-dependency Open-Internet Production-Readiness & Public Distribution Auditor for Node.js, Python, Docker, GitHub Actions, and live HTTP endpoints.",
+  "type": "module",
+  "license": "MIT",
+  "repository": "https://github.com/TheMoonlightLabs/launchcheck",
+  "homepage": "https://themoonlightlabs.github.io/launchcheck/",
+  "keywords": [
+    "audit",
+    "production-readiness",
+    "dockerfile",
+    "github-actions",
+    "cloudflare-workers",
+    "security",
+    "cli",
+    "devops"
+  ],
+  "bin": {
+    "launchcheck": "./bin/launchcheck.mjs"
+  },
+  "exports": {
+    ".": "./src/auditor.mjs",
+    "./worker": "./src/worker.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "worker/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "audit:self": "node ./bin/launchcheck.mjs --dir . --strict",
+    "build:worker": "node ./scripts/build-worker.mjs"
+  }
+}
